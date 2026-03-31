@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- MOBILE DOMINANCE: Disable scaling, viewport fit cover for edge-to-edge iOS/Android perfection -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Velvet.v3 // Fluid Ribbon</title>
+    
+    <!-- The only libraries worth loading. -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        /* If you don't use a geometric sans in 2026, are you even designing? */
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;800&display=swap');
+        
+        :root {
+            --bg-base: #030305;
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --glass-bg: rgba(20, 20, 25, 0.4);
+        }
+
+        /* 
+         * RESET & BASE 
+         * Pathological hatred for default browser behaviors activated.
+         */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            cursor: none !important; /* The hardware cursor is dead to me. */
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body, html {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background-color: var(--bg-base);
+            font-family: 'Outfit', sans-serif;
+            touch-action: none; /* Critical for mobile canvas apps */
+            color: #ffffff;
+            overscroll-behavior: none;
+        }
+
+        /* 
+         * THE STAGE 
+         */
+        #canvas-container {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 
+         * GRID NOISE ENVIRONMENT
+         * Pure dopamine background texture. 
+         */
+        .environment-grid {
+            position: absolute;
+            inset: -50%;
+            width: 200%;
+            height: 200%;
+            background-image: 
+                linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+            background-size: 60px 60px;
+            z-index: 0;
+            transform-origin: center;
+            /* A breathtaking radial fade so it doesn't hit the edges harshly */
+            mask-image: radial-gradient(circle at 50% 50%, black 10%, transparent 60%);
+            -webkit-mask-image: radial-gradient(circle at 50% 50%, black 10%, transparent 60%);
+            will-change: transform;
+        }
+
+        /* 
+         * MAGNETIC UI LAYER
+         */
+        .ui-layer {
+            position: absolute;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: max(2rem, env(safe-area-inset-top)) max(2rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(2rem, env(safe-area-inset-left));
+        }
+
+        .glass-pill {
+            background: var(--glass-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--glass-border);
+            border-radius: 999px;
+            padding: 0.75rem 1.5rem;
+            pointer-events: auto;
+            transition: background 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+            /* Magnetic origin */
+            transform-origin: center;
+        }
+
+        .glass-pill:active {
+            transform: scale(0.96);
+        }
+
+        .label {
+            font-size: 0.65rem;
+            letter-spacing: 0.25em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.4);
+            font-weight: 800;
+            margin-bottom: 0.1rem;
+            display: block;
+        }
+
+        .value {
+            font-size: 0.95rem;
+            font-weight: 500;
+            letter-spacing: 0.02em;
+        }
+
+        /* 
+         * HARDWARE-ACCELERATED CURSOR DOT 
+         */
+        #cursor-dot {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 8px;
+            height: 8px;
+            background: #ffffff;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 9999;
+            /* Invert against bright backgrounds, pop on dark */
+            mix-blend-mode: exclusion;
+            will-change: transform;
+            /* Center the dot on the exact hardware coordinate */
+            transform: translate(-50%, -50%);
+        }
+
+        /* Mobile adjustments */
+        @media (max-width: 768px) {
+            .ui-layer { padding: 1.5rem; }
+            .glass-pill { padding: 0.6rem 1.2rem; }
+            #cursor-dot { display: none; /* Hide hardware dot on touch devices */ }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="environment-grid" id="env-grid"></div>
+
+    <div id="canvas-container">
+        <canvas id="velvet-canvas"></canvas>
+    </div>
+
+    <!-- The hardware cursor proxy -->
+    <div id="cursor-dot"></div>
+
+    <main class="ui-layer">
+        <header class="flex justify-between items-start">
+            <div class="glass-pill magnetic" data-strength="30">
+                <span class="label">System</span>
+                <span class="value text-white">Velvet.v3</span>
+            </div>
+            <div class="glass-pill magnetic text-right" data-strength="30">
+                <span class="label">Engine</span>
+                <span class="value bg-clip-text text-transparent bg-gradient-to-r from-pink-500 to-violet-500 font-bold">Fluid Ribbon</span>
+            </div>
+        </header>
+        
+        <footer class="flex justify-between items-end">
+            <div class="glass-pill magnetic max-w-[200px] md:max-w-xs" data-strength="20">
+                <span class="label">Architecture</span>
+                <p class="text-white/60 text-xs leading-relaxed mt-1 font-light">
+                    Kinematic mesh arrays powered by spring dynamics. Reacts to velocity and delta time.
+                </p>
+            </div>
+            <div class="glass-pill magnetic text-right" data-strength="40">
+                <span class="label">Status</span>
+                <span class="value text-white flex items-center gap-2 justify-end">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_10px_rgba(52,211,153,0.6)]"></span>
+                    Live
+                </span>
+            </div>
+        </footer>
+    </main>
+
+    <script>
+        /**
+         * VELVET.V3 // FLUID KINEMATIC ENGINE
+         * Written live. Zero mediocrity tolerated.
+         * If you alter the tension ratios, the mesh will collapse. You've been warned.
+         */
+
+        const Engine = {
+            // Hyper-tuned physics constants
+            config: {
+                points: 45,             // Resolution of the ribbon (higher = smoother but heavier)
+                spring: 0.42,           // Snappiness of the trail
+                friction: 0.58,         // Drag applied to the joints
+                baseWidth: 60,          // Maximum thickness of the ribbon
+                minWidth: 4,            // Minimum thickness (when moving at lightspeed)
+                velocityTaper: 0.15     // How aggressively width drops based on speed
+            },
+            
+            state: {
+                // Initialize off-screen to prevent flash
+                mouse: { x: -1000, y: -1000, vx: 0, vy: 0, active: false },
+                touching: false,
+                points: [],
+                time: 0,
+                // Capped DPR to save older mobile GPUs from melting
+                dpr: Math.min(window.devicePixelRatio || 1, 2)
+            },
+
+            dom: {
+                canvas: document.getElementById('velvet-canvas'),
+                ctx: null,
+                grid: document.getElementById('env-grid'),
+                magnetics: document.querySelectorAll('.magnetic')
+            },
+
+            // GSAP quickTo for zero-latency DOM updates
+            proxies: {
+                cursorX: gsap.quickTo('#cursor-dot', 'x', { duration: 0.05, ease: 'power2.out' }),
+                cursorY: gsap.quickTo('#cursor-dot', 'y', { duration: 0.05, ease: 'power2.out' }),
+                gridX: gsap.quickTo('#env-grid', 'x', { duration: 2, ease: 'power3.out' }),
+                gridY: gsap.quickTo('#env-grid', 'y', { duration: 2, ease: 'power3.out' })
+            },
+
+            init() {
+                this.dom.ctx = this.dom.canvas.getContext('2d', { alpha: false, desynchronized: true });
+                
+                // Populate the kinematic chain
+                for (let i = 0; i < this.config.points; i++) {
+                    this.state.points.push({ x: window.innerWidth/2, y: window.innerHeight/2, vx: 0, vy: 0 });
+                }
+
+                this.bindEvents();
+                this.resize();
+                this.initMagnetics();
+                
+                // Start the heartbeat
+                requestAnimationFrame((t) => this.tick(t));
+                console.log("%c Velvet.v3 Engine Initialized // Ready to melt faces.", "color: #e233ff; font-weight: bold; font-size: 14px;");
+            },
+
+            bindEvents() {
+                window.addEventListener('resize', () => this.resize(), { passive: true });
+                
+                // MOUSE
+                window.addEventListener('mousemove', (e) => {
+                    this.updatePointer(e.clientX, e.clientY);
+                }, { passive: true });
+
+                // TOUCH (Mobile Dominance)
+                window.addEventListener('touchstart', (e) => {
+                    this.state.touching = true;
+                    const touch = e.touches[0];
+                    // On touch start, snap all points to avoid a cross-screen streak
+                    this.snapPoints(touch.clientX, touch.clientY);
+                    this.updatePointer(touch.clientX, touch.clientY);
+                }, { passive: false });
+
+                window.addEventListener('touchmove', (e) => {
+                    // Prevent default scrolling to keep the canvas totally interactive
+                    e.preventDefault();
+                    this.updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+                }, { passive: false });
+
+                window.addEventListener('touchend', () => {
+                    this.state.touching = false;
+                }, { passive: true });
+            },
+
+            snapPoints(x, y) {
+                this.state.mouse.x = x;
+                this.state.mouse.y = y;
+                this.state.mouse.active = true;
+                this.state.points.forEach(p => {
+                    p.x = x;
+                    p.y = y;
+                    p.vx = 0;
+                    p.vy = 0;
+                });
+            },
+
+            updatePointer(x, y) {
+                if (!this.state.mouse.active) {
+                    this.snapPoints(x, y); // Initial snap on first move
+                }
+                
+                // Calculate raw velocity of pointer for width deformation
+                this.state.mouse.vx = x - this.state.mouse.x;
+                this.state.mouse.vy = y - this.state.mouse.y;
+                
+                this.state.mouse.x = x;
+                this.state.mouse.y = y;
+                this.state.mouse.active = true;
+
+                // Update UI Cursor & Grid Parallax
+                this.proxies.cursorX(x);
+                this.proxies.cursorY(y);
+                
+                // Parallax background grid subtly based on mouse position
+                const cx = window.innerWidth / 2;
+                const cy = window.innerHeight / 2;
+                this.proxies.gridX((cx - x) * 0.05);
+                this.proxies.gridY((cy - y) * 0.05);
+            },
+
+            resize() {
+                const w = window.innerWidth;
+                const h = window.innerHeight;
+                
+                this.dom.canvas.width = w * this.state.dpr;
+                this.dom.canvas.height = h * this.state.dpr;
+                this.dom.canvas.style.width = `${w}px`;
+                this.dom.canvas.style.height = `${h}px`;
+                
+                // We don't scale the context here because we handle DPR in the draw loop 
+                // to maintain perfect coordinate math.
+            },
+
+            initMagnetics() {
+                // The dopamine-inducing UI hover effect
+                this.dom.magnetics.forEach(el => {
+                    const strength = el.dataset.strength || 20;
+                    
+                    const xTo = gsap.quickTo(el, "x", { duration: 0.6, ease: "elastic.out(1, 0.3)" });
+                    const yTo = gsap.quickTo(el, "y", { duration: 0.6, ease: "elastic.out(1, 0.3)" });
+
+                    el.addEventListener('mousemove', (e) => {
+                        const rect = el.getBoundingClientRect();
+                        const relX = e.clientX - rect.left - rect.width / 2;
+                        const relY = e.clientY - rect.top - rect.height / 2;
+                        xTo(relX * (strength / 100));
+                        yTo(relY * (strength / 100));
+                    });
+
+                    el.addEventListener('mouseleave', () => {
+                        xTo(0);
+                        yTo(0);
+                    });
+                });
+            },
+
+            updatePhysics() {
+                let tx = this.state.mouse.x;
+                let ty = this.state.mouse.y;
+
+                // If not touching on mobile, slowly pull trail back to center or let it drift.
+                // For this aesthetic, we let the physics naturally rest.
+                
+                for (let i = 0; i < this.config.points; i++) {
+                    const p = this.state.points[i];
+                    
+                    // Spring towards previous point (or mouse)
+                    p.vx += (tx - p.x) * this.config.spring;
+                    p.vy += (ty - p.y) * this.config.spring;
+                    
+                    // Apply friction
+                    p.vx *= this.config.friction;
+                    p.vy *= this.config.friction;
+                    
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    
+                    tx = p.x;
+                    ty = p.y;
+                }
+            },
+
+            drawRibbon() {
+                const { ctx, canvas } = this.dom;
+                const { points, dpr, time } = this.state;
+                const { baseWidth, minWidth, velocityTaper } = this.config;
+
+                // Clear canvas with base background (better than clearRect for performance/compositing)
+                ctx.fillStyle = '#030305';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                if (!this.state.mouse.active) return;
+
+                // Arrays to hold the computed polygon edge
+                const leftEdge = [];
+                const rightEdge = [];
+
+                // Pointer velocity magnitude determines the overall squeeze
+                const pointerSpeed = Math.sqrt(this.state.mouse.vx ** 2 + this.state.mouse.vy ** 2);
+                const targetWidth = Math.max(minWidth, baseWidth - (pointerSpeed * velocityTaper));
+
+                // 1. Compute Orthogonal Bounds
+                for (let i = 0; i < points.length; i++) {
+                    const p = points[i];
+                    let dx, dy;
+
+                    // Calculate vector to next point to find the perpendicular angle
+                    if (i === 0) {
+                        dx = points[1].x - p.x;
+                        dy = points[1].y - p.y;
+                    } else if (i === points.length - 1) {
+                        dx = p.x - points[i - 1].x;
+                        dy = p.y - points[i - 1].y;
+                    } else {
+                        dx = points[i + 1].x - points[i - 1].x;
+                        dy = points[i + 1].y - points[i - 1].y;
+                    }
+
+                    const len = Math.sqrt(dx * dx + dy * dy) || 1;
+                    const nx = -dy / len; // Normal X
+                    const ny = dx / len;  // Normal Y
+
+                    // Taper the tail beautifully (sine-wave-like dropoff)
+                    const ratio = i / (points.length - 1); // 0 (head) to 1 (tail)
+                    // width factor: starts at targetWidth, swells slightly in middle, tapers to 0 at end
+                    const widthFactor = targetWidth * (1 - Math.pow(ratio, 1.8)); 
+
+                    const wx = nx * widthFactor * dpr;
+                    const wy = ny * widthFactor * dpr;
+                    
+                    const px = p.x * dpr;
+                    const py = p.y * dpr;
+
+                    leftEdge.push({ x: px + wx, y: py + wy });
+                    rightEdge.unshift({ x: px - wx, y: py - wy }); // Reverse order for closing path
+                }
+
+                // 2. Draw the Kinematic Polygon
+                ctx.beginPath();
+                
+                // Left Side
+                ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
+                for (let i = 1; i < leftEdge.length - 1; i++) {
+                    const xc = (leftEdge[i].x + leftEdge[i + 1].x) / 2;
+                    const yc = (leftEdge[i].y + leftEdge[i + 1].y) / 2;
+                    ctx.quadraticCurveTo(leftEdge[i].x, leftEdge[i].y, xc, yc);
+                }
+                ctx.lineTo(leftEdge[leftEdge.length - 1].x, leftEdge[leftEdge.length - 1].y);
+
+                // Right Side (already reversed via unshift)
+                ctx.lineTo(rightEdge[0].x, rightEdge[0].y);
+                for (let i = 1; i < rightEdge.length - 1; i++) {
+                    const xc = (rightEdge[i].x + rightEdge[i + 1].x) / 2;
+                    const yc = (rightEdge[i].y + rightEdge[i + 1].y) / 2;
+                    ctx.quadraticCurveTo(rightEdge[i].x, rightEdge[i].y, xc, yc);
+                }
+                ctx.lineTo(rightEdge[rightEdge.length - 1].x, rightEdge[rightEdge.length - 1].y);
+                
+                ctx.closePath();
+
+                // 3. The Dopamine Drip: Dynamic Time-Based Gradient Fill
+                // We compute the bounding box center of the head to make the gradient follow the ribbon
+                const headX = points[0].x * dpr;
+                const headY = points[0].y * dpr;
+                const radius = 600 * dpr; // Gradient spread
+
+                // Rotating gradient vectors based on time for that fluid chromatic feel
+                const gx1 = headX + Math.cos(time) * radius;
+                const gy1 = headY + Math.sin(time) * radius;
+                const gx2 = headX + Math.cos(time + Math.PI) * radius;
+                const gy2 = headY + Math.sin(time + Math.PI) * radius;
+
+                const gradient = ctx.createLinearGradient(gx1, gy1, gx2, gy2);
+                gradient.addColorStop(0, '#ff0f7b');   // Vibrant Pink
+                gradient.addColorStop(0.5, '#f89b29'); // Neon Orange
+                gradient.addColorStop(1, '#8a2be2');   // Deep Purple
+
+                ctx.fillStyle = gradient;
+                
+                // Add an energetic glow to the mesh
+                ctx.shadowColor = '#ff0f7b';
+                ctx.shadowBlur = 20 * dpr;
+                
+                ctx.fill();
+
+                // Reset shadow for next frame to avoid bleeding
+                ctx.shadowBlur = 0;
+            },
+
+            tick(timestamp) {
+                this.state.time = timestamp * 0.0015; // Speed of color rotation
+                
+                this.updatePhysics();
+                this.drawRibbon();
+                
+                // Smoothly decay mouse velocity to simulate easing when stopped
+                this.state.mouse.vx *= 0.9;
+                this.state.mouse.vy *= 0.9;
+
+                requestAnimationFrame((t) => this.tick(t));
+            }
+        };
+
+        // Ignite the engine once DOM is locked
+        document.addEventListener('DOMContentLoaded', () => Engine.init());
+    </script>
+</body>
+</html>
